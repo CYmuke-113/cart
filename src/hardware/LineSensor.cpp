@@ -1,11 +1,11 @@
 #include "LineSensor.h"
 
 LineSensor::LineSensor(uint8_t x1, uint8_t x2, uint8_t x3, uint8_t x4)
-    : pins_{x1, x2, x3, x4} {}
+    : _pins{x1, x2, x3, x4} {}
 
 void LineSensor::init() {
     for (uint8_t i = 0; i < 4; ++i) {
-        pinMode(pins_[i], INPUT);
+        pinMode(_pins[i], INPUT);
     }
 }
 
@@ -17,7 +17,7 @@ LineReading LineSensor::read() const {
     uint8_t blackCount = 0;
 
     for (uint8_t i = 0; i < 4; ++i) {
-        if (digitalRead(pins_[i]) == HIGH) {
+        if (digitalRead(_pins[i]) == HIGH) {
             result.levels |= static_cast<uint8_t>(1U << i);
         } else {
             weightedSum += weights[i];

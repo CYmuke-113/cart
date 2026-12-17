@@ -12,7 +12,7 @@ struct LineReading {
 
 class LineSensor {
 private:
-    const uint8_t pins_[4];
+    const uint8_t _pins[4];
 
 public:
     // 参数按 X1..X4 顺序传入，即从车的右侧到左侧。

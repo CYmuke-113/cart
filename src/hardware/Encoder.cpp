@@ -51,17 +51,8 @@ void Encoder::init() {
     reset();
 
     // A 相发生任意边沿变化时触发中断
-    attachInterrupt(
-        digitalPinToInterrupt(LEFT_A),
-        leftISR,
-        CHANGE
-    );
-
-    attachInterrupt(
-        digitalPinToInterrupt(RIGHT_A),
-        rightISR,
-        CHANGE
-    );
+    attachInterrupt(digitalPinToInterrupt(LEFT_A), leftISR, CHANGE);
+    attachInterrupt(digitalPinToInterrupt(RIGHT_A), rightISR, CHANGE);
 }
 
 
