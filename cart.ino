@@ -5,7 +5,7 @@
 #include "src/hardware/Motor.h"
 
 // 确认投放电机已改接 D11/D10/D12、编码器已接 D2/D3 后改为 1。
-#define ENABLE_ENCODER_DIAGNOSTICS 0
+#define ENABLE_ENCODER_DIAGNOSTICS 1
 
 // Set to 1 only for an attended, low-speed line-following test.
 #define ENABLE_LINE_FOLLOW_TEST 0
@@ -13,9 +13,14 @@
 #define ENABLE_MOTOR_TEST 0
 
 // 直行测试：上电 3 秒后左右轮以相同 PWM 前进，用于检查左右轮是否一致。
-#define ENABLE_STRAIGHT_TEST 1
+#define ENABLE_STRAIGHT_TEST 0
 
-#if (ENABLE_MOTOR_TEST + ENABLE_LINE_FOLLOW_TEST + ENABLE_STRAIGHT_TEST) > 1
+#define ENABLE_CLOSED_LOOP 1
+#if ENABLE_CLOSED_LOOP && !ENABLE_ENCODER_DIAGNOSTICS
+#error "Closed loop requires encoder diagnostics"
+#endif
+
+#if (ENABLE_MOTOR_TEST + ENABLE_LINE_FOLLOW_TEST + ENABLE_STRAIGHT_TEST + ENABLE_CLOSED_LOOP) > 1
 #error "Only one test mode can be enabled"
 #endif
 
@@ -68,5 +73,9 @@ void loop() {
     runStraight(now);
 #endif
 
+#if ENABLE_CLOSED_LOOP
+    runClosedLoop(reading, now);
+#else
     printDiagnostics(reading, now);
+#endif
 }
