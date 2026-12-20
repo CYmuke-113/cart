@@ -5,8 +5,8 @@
 
 // 两个驱动轮
 constexpr uint8_t EN_L = 5;
-constexpr uint8_t IN1_L = 4;
-constexpr uint8_t IN2_L = 8;
+constexpr uint8_t IN1_L = 8;
+constexpr uint8_t IN2_L = 4;
 
 constexpr uint8_t EN_R = 6;
 constexpr uint8_t IN1_R = 9;
