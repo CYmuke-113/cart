@@ -1,5 +1,11 @@
 #if ENABLE_CLOSED_LOOP
 #include "src/control/WheelPI.h"
+#include "src/control/MissionController.h"
+
+// Configure before using 'g'. Distances are encoder counts, times in ms.
+// 300 mm offset, half turn, box entry, signed push PWM, one revolution (ms).
+const MissionConfig route = {0, 0, 0, 0, 0};
+MissionController mission;
 
 // Set a common ticks/s target with decimal digits followed by Enter.
 unsigned long requested = 0;
@@ -12,6 +18,7 @@ unsigned long testStart, lastSpeed, lastSteer;
 
 void stopTest(const __FlashStringHelper* reason) {
     brake();
+    pushMotor.brake();
     activeTest = 0;
     steering.reset();
     Serial.println(reason);
@@ -34,9 +41,22 @@ void runClosedLoop(const LineReading& line, unsigned long now) {
             entering = false;
             baseSpeed = requested >= 10 && requested <= 30000 ? requested : 0;
             Serial.print(F("ticks/s=")); Serial.println(baseSpeed, 0);
-        } else if (cmd == 's' || cmd == 'f' || cmd == 'm') {
+        } else if (cmd == 'p' && !entering) {
+            if (!route.dispenserReady()) {
+                Serial.println(F("Set pushPWM and pushMs first"));
+                return;
+            }
+            brake();
+            activeTest = 'p';
+            testStart = now;
+            pushMotor.setSpeed(route.pushPWM);
+        } else if (cmd == 's' || cmd == 'f' || cmd == 'm' || cmd == 'g') {
             if (entering || (cmd != 'm' && baseSpeed == 0)) {
                 Serial.println(F("Send ticks/s + Enter first"));
+                return;
+            }
+            if (cmd == 'g' && (line.levels != 0 || !mission.start(now, route))) {
+                Serial.println(F("Check route calibration and start line"));
                 return;
             }
             activeTest = cmd;
@@ -49,7 +69,43 @@ void runClosedLoop(const LineReading& line, unsigned long now) {
         }
     }
     if (activeTest) {
-        if (now - testStart >= (activeTest == 'f' ? 5000UL : 2000UL)) {
+        if (activeTest == 'p') {
+            if (now - testStart >= route.pushMs) stopTest(F("Push pulse complete"));
+            return;
+        }
+        bool follow = activeTest == 'f';
+        bool pivot = false;
+        if (activeTest == 'g') {
+            using M = MissionController;
+            const M::State old = mission.state;
+            const long l = encoder.getLeftTicks(), r = encoder.getRightTicks();
+            mission.update(now, l, r, line.levels, route);
+            const M::State state = mission.state;
+            if (state == M::Fault || state == M::Done) {
+                stopTest(state == M::Done ? F("FINISH") : F("Route fault"));
+                return;
+            }
+            follow = mission.following();
+            pivot = state == M::Turn;
+            const bool moving = follow || pivot || state == M::Box;
+            if (old != state) {
+                Serial.print(F("state=")); Serial.print(int(state));
+                Serial.print(F(" outbound=")); Serial.print(mission.outbound);
+                Serial.print(F(" drops=")); Serial.println(mission.drops);
+                if (state == M::Push) pushMotor.setSpeed(route.pushPWM);
+                else pushMotor.brake();
+                if (!moving) brake();
+                if (moving && old != M::Back) {
+                    wheelL.reset(pivot ? -l : l, now);
+                    wheelR.reset(r, now);
+                    lastSpeed = now;
+                }
+                steering.reset();
+                lastSteer = now - 20;
+            }
+            if (!moving) return;
+        }
+        if (activeTest != 'g' && now - testStart >= (activeTest == 'm' ? 2000UL : 5000UL)) {
             stopTest(F("DONE"));
             return;
         }
@@ -59,7 +115,8 @@ void runClosedLoop(const LineReading& line, unsigned long now) {
         }
         if (now - lastSteer >= 20) {
             lastSteer = now;
-            float trim = activeTest == 'f' ? steering.update(line.error, now) : 0;
+            if (line.levels == 0) steering.reset();
+            float trim = follow && line.levels != 0 ? steering.update(line.error, now) : 0;
             trim = constrain(trim, -140.0f, 140.0f);
             wheelL.target = activeTest == 'm' ? 0 : baseSpeed * (1 - trim / 250);
             wheelR.target = activeTest == 'm' ? 0 : baseSpeed * (1 + trim / 250);
@@ -67,12 +124,12 @@ void runClosedLoop(const LineReading& line, unsigned long now) {
         unsigned long dt = now - lastSpeed;
         if (dt >= 10) {
             lastSpeed = now;
-            if (dt > 100 || !wheelL.sample(encoder.getLeftTicks(), now, dt, activeTest == 'm')
+            if (dt > 100 || !wheelL.sample((pivot ? -1L : 1L) * encoder.getLeftTicks(), now, dt, activeTest == 'm')
                 || !wheelR.sample(encoder.getRightTicks(), now, dt, activeTest == 'm')) {
                 stopTest(F("Check timing, encoder direction or stall"));
                 return;
             }
-            setSpeed(wheelL.pwm, wheelR.pwm);
+            setSpeed(pivot ? -wheelL.pwm : wheelL.pwm, wheelR.pwm);
         }
     }
     if (now - report >= (activeTest ? 100UL : 500UL)) {

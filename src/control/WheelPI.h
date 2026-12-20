@@ -4,16 +4,17 @@
 // All speeds in ticks/s. Positive targets only for these two forward tests.
 class WheelPI {
     float integral = 0;
+    long progressTicks = 0;
     long previous = 0;
-    unsigned long lastPulse = 0;
+    unsigned long progressTime = 0;
 public:
     float measured = 0;
     float target = 0;
     int pwm = 0;
 
     void reset(long ticks, unsigned long now) {
-        previous = ticks;
-        lastPulse = now;
+        previous = progressTicks = ticks;
+        progressTime = now;
         integral = measured = target = 0;
         pwm = 0;
     }
@@ -21,8 +22,12 @@ public:
     bool sample(long ticks, unsigned long now, unsigned long ms, bool measureOnly) {
         long delta = ticks - previous;
         previous = ticks;
-        if (delta > 0) lastPulse = now;
-        if (delta < -1 || now - lastPulse >= 350) return false;
+        // A disconnected B channel can alternate +1/-1 indefinitely.
+        if (ticks - progressTicks >= 3) {
+            progressTicks = ticks;
+            progressTime = now;
+        }
+        if (delta < -1 || now - progressTime >= 350) return false;
         float raw = delta * 1000.0f / ms;
         measured += 0.4f * (raw - measured);
 
