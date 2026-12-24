@@ -4,7 +4,7 @@
 
 // Configure before using 'g'. Distances are encoder counts, times in ms.
 // 300 mm offset, half turn, box entry, signed push PWM, one revolution (ms).
-const MissionConfig route = {0, 0, 0, 0, 0};
+const MissionConfig route = {958, 1330, 958, 200, 475};
 MissionController mission;
 
 // Set a common ticks/s target with decimal digits followed by Enter.
@@ -50,9 +50,13 @@ void runClosedLoop(const LineReading& line, unsigned long now) {
             activeTest = 'p';
             testStart = now;
             pushMotor.setSpeed(route.pushPWM);
-        } else if (cmd == 's' || cmd == 'f' || cmd == 'm' || cmd == 'g') {
+        } else if (cmd == 's' || cmd == 'f' || cmd == 'm' || cmd == 'g' || cmd == 't') {
             if (entering || (cmd != 'm' && baseSpeed == 0)) {
                 Serial.println(F("Send ticks/s + Enter first"));
+                return;
+            }
+            if (cmd == 't' && route.turnTicks <= 0) {
+                Serial.println(F("Set turnTicks first"));
                 return;
             }
             if (cmd == 'g' && (line.levels != 0 || !mission.start(now, route))) {
@@ -74,7 +78,7 @@ void runClosedLoop(const LineReading& line, unsigned long now) {
             return;
         }
         bool follow = activeTest == 'f';
-        bool pivot = false;
+        bool pivot = activeTest == 't';
         if (activeTest == 'g') {
             using M = MissionController;
             const M::State old = mission.state;
@@ -104,6 +108,14 @@ void runClosedLoop(const LineReading& line, unsigned long now) {
                 lastSteer = now - 20;
             }
             if (!moving) return;
+        }
+        if (activeTest == 't') {
+            const long travel = (encoder.getRightTicks() - encoder.getLeftTicks()) / 2;
+            if (travel >= route.turnTicks) {
+                stopTest(F("Turn complete"));
+                Serial.print(F("travel=")); Serial.println(travel);
+                return;
+            }
         }
         if (activeTest != 'g' && now - testStart >= (activeTest == 'm' ? 2000UL : 5000UL)) {
             stopTest(F("DONE"));

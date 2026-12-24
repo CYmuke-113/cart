@@ -32,7 +32,7 @@ public:
         measured += 0.4f * (raw - measured);
 
         if (measureOnly) {
-            pwm = 120;
+            pwm = 150;
             return true;
         }
         if (target <= 0) return false;
