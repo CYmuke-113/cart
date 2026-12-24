@@ -4,7 +4,7 @@
 
 // Configure before using 'g'. Distances are encoder counts, times in ms.
 // 300 mm offset, half turn, box entry, signed push PWM, one revolution (ms).
-const MissionConfig route = {958, 1330, 958, 200, 475};
+const MissionConfig route = {958, 1250, 958, 200, 475};
 MissionController mission;
 
 // Set a common ticks/s target with decimal digits followed by Enter.

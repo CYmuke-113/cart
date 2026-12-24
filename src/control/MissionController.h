@@ -22,8 +22,8 @@ public:
                 const MissionConfig& config);
     bool following() const { return state == Out || state == Back || state == Align; }
 private:
-    unsigned long started, since, changed;
+    unsigned long started, since, changed, lostSince;
     long origin;
-    bool black, armed;
+    bool black, armed, lost;
     void enter(State next, unsigned long now, long position);
 };

@@ -11,6 +11,7 @@ bool MissionConfig::dispenserReady() const {
 
 void MissionController::enter(State next, unsigned long now, long position) {
     state = next;
+    lost = false;
     since = now;
     origin = position;
 }
@@ -18,7 +19,7 @@ void MissionController::enter(State next, unsigned long now, long position) {
 bool MissionController::start(unsigned long now, const MissionConfig& c) {
     if (!c.valid()) return false;
     started = changed = now;
-    black = armed = false;
+    black = armed = lost = false;
     outbound = drops = 0;
     enter(Out, now, 0);
     return true;
@@ -34,7 +35,18 @@ void MissionController::update(unsigned long now, long l, long r, uint8_t bits,
         return;
     }
     if (following()) {
-        if (bits == 15) { state = Fault; return; }
+        // Tolerate brief all-white readings, e.g. the line passing between sensors.
+        if (bits == 15) {
+            if (!lost) {
+                lost = true;
+                lostSince = now;
+            } else if (now - lostSince >= 500) {
+                state = Fault;
+                return;
+            }
+        } else {
+            lost = false;
+        }
         // Start at S0 or on the line just beyond it. Rearm on stable ordinary line.
         if ((bits == 0) != black) {
             black = bits == 0;
