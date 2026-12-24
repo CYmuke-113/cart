@@ -37,7 +37,8 @@ public:
         }
         if (target <= 0) return false;
         const float error = (target - measured) / target;
-        const float base = 90 + 45 * error;
+        // Feedforward scales with target: ~90 PWM at 500 ticks/s.
+        const float base = 0.18f * target + 45 * error;
         const float next = integral + 110.0f * error * ms / 1000;
         if ((base + next <= 165 || error < 0) && (base + next >= 0 || error > 0))
             integral = constrain(next, -80.0f, 80.0f);

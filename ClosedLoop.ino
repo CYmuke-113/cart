@@ -13,6 +13,7 @@ float baseSpeed = 0;
 WheelPI wheelL, wheelR;
 PIDController steering(24, 0, 0.12f, 0);
 char activeTest = 0;
+float lastTrim = 0; // steering held while all sensors read white
 bool entering = false;
 unsigned long testStart, lastSpeed, lastSteer;
 
@@ -21,6 +22,7 @@ void stopTest(const __FlashStringHelper* reason) {
     pushMotor.brake();
     activeTest = 0;
     steering.reset();
+    lastTrim = 0;
     Serial.println(reason);
 }
 
@@ -64,6 +66,8 @@ void runClosedLoop(const LineReading& line, unsigned long now) {
                 return;
             }
             activeTest = cmd;
+            steering.reset();
+            lastTrim = 0;
             encoder.reset();
             wheelL.reset(0, now);
             wheelR.reset(0, now);
@@ -105,6 +109,7 @@ void runClosedLoop(const LineReading& line, unsigned long now) {
                     lastSpeed = now;
                 }
                 steering.reset();
+                lastTrim = 0;
                 lastSteer = now - 20;
             }
             if (!moving) return;
@@ -128,8 +133,13 @@ void runClosedLoop(const LineReading& line, unsigned long now) {
         if (now - lastSteer >= 20) {
             lastSteer = now;
             if (line.levels == 0) steering.reset();
-            float trim = follow && line.levels != 0 ? steering.update(line.error, now) : 0;
+            float trim = 0;
+            if (follow && line.levels != 0) {
+                // All white: keep turning the way we last turned to find the line again.
+                trim = line.lineFound ? steering.update(line.error, now) : lastTrim;
+            }
             trim = constrain(trim, -140.0f, 140.0f);
+            if (follow && line.lineFound && line.levels != 0) lastTrim = trim;
             wheelL.target = activeTest == 'm' ? 0 : baseSpeed * (1 - trim / 250);
             wheelR.target = activeTest == 'm' ? 0 : baseSpeed * (1 + trim / 250);
         }
