@@ -1,4 +1,5 @@
 #include "MissionController.h"
+#include "Config.h"
 
 bool MissionConfig::valid() const {
     return alignTicks > 0 && turnTicks > 0 && boxTicks > 0 && dispenserReady();
@@ -40,7 +41,7 @@ void MissionController::update(unsigned long now, long l, long r, uint8_t bits,
             if (!lost) {
                 lost = true;
                 lostSince = now;
-            } else if (now - lostSince >= 500) {
+            } else if (now - lostSince >= CartConfig::lostLineMs) {
                 state = Fault;
                 return;
             }

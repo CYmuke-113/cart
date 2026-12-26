@@ -1,0 +1,42 @@
+#pragma once
+
+// 修改后重新编译上传。速度单位 ticks/s，时间单位 ms。
+namespace CartConfig {
+
+// 赛道与曲柄投放。距离按左右轮平均脉冲计，掉头按单轮行程计。
+constexpr long alignTicks = 958;  // 探头到投放口，约 300 mm
+constexpr long turnTicks = 1250;  // 原地掉头 180°
+constexpr long boxTicks = 958;    // S0 到最终停车位置
+constexpr int pushPWM = 200;      // 正负号控制投放电机方向
+constexpr unsigned long pushMs = 475;  // 带载转一圈
+
+// 循迹外环。左右目标速度 = 基速 × (1 ∓ trim / trimScale)。
+constexpr unsigned long steerMs = 20;
+constexpr float steerKp = 60.0f;
+constexpr float steerKd = 0.12f;
+constexpr float trimLimit = 140.0f;
+constexpr float trimScale = 250.0f;
+constexpr unsigned long lostLineMs = 5000;  // 仅 g 模式，f 丢线立即停
+
+// 速度内环。PI 输入是相对速度误差。
+constexpr unsigned long speedMs = 10;
+constexpr float filterAlpha = 0.4f;  // 新测量值占比
+constexpr float feedforward = 0.18f;
+constexpr float speedKp = 45.0f;
+constexpr float speedKi = 110.0f;
+constexpr float integralLimit = 80.0f;
+constexpr int minPWM = -100;  // 负值允许反向制动，设为 0 禁用
+constexpr int maxPWM = 165;
+constexpr unsigned long stallMs = 350;
+constexpr long progressTicks = 3;  // 超时前所需净前进脉冲数
+
+// 独立测试。闭环基速仍由串口输入。
+constexpr int measurePWM = 150;
+constexpr unsigned long measureMs = 2000;  // m
+constexpr unsigned long testMs = 5000;     // s、f、t 的最长时间
+
+static_assert(trimLimit >= 0 && trimLimit < trimScale, "Invalid steering range");
+static_assert(minPWM >= -255 && minPWM <= 0 && maxPWM > 0 && maxPWM <= 255, "Invalid PWM limits");
+static_assert(filterAlpha > 0 && filterAlpha <= 1, "Invalid filter weight");
+static_assert(steerMs > 0 && speedMs > 0 && speedMs <= 100, "Invalid control period");
+} // namespace CartConfig

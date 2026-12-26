@@ -1,5 +1,6 @@
 #pragma once
 #include <Arduino.h>
+#include "Config.h"
 
 // All speeds in ticks/s. Positive targets only for these two forward tests.
 class WheelPI {
@@ -23,26 +24,28 @@ public:
         long delta = ticks - previous;
         previous = ticks;
         // A disconnected B channel can alternate +1/-1 indefinitely.
-        if (ticks - progressTicks >= 3) {
+        if (ticks - progressTicks >= CartConfig::progressTicks) {
             progressTicks = ticks;
             progressTime = now;
         }
-        if (delta < -1 || now - progressTime >= 350) return false;
+        if (delta < -1 || now - progressTime >= CartConfig::stallMs) return false;
         float raw = delta * 1000.0f / ms;
-        measured += 0.4f * (raw - measured);
+        measured += CartConfig::filterAlpha * (raw - measured);
 
         if (measureOnly) {
-            pwm = 150;
+            pwm = CartConfig::measurePWM;
             return true;
         }
         if (target <= 0) return false;
         const float error = (target - measured) / target;
-        // Feedforward scales with target: ~90 PWM at 500 ticks/s.
-        const float base = 0.18f * target + 45 * error;
-        const float next = integral + 110.0f * error * ms / 1000;
-        if ((base + next <= 165 || error < 0) && (base + next >= 0 || error > 0))
-            integral = constrain(next, -80.0f, 80.0f);
-        pwm = constrain(int(base + integral), 0, 165);
+        // Feedforward scales with target: PWM per tick/s.
+        const float base = CartConfig::feedforward * target + CartConfig::speedKp * error;
+        const float next = integral + CartConfig::speedKi * error * ms / 1000;
+        if ((base + next <= CartConfig::maxPWM || error < 0) && (base + next >= CartConfig::minPWM || error > 0))
+            integral = constrain(next, -CartConfig::integralLimit, CartConfig::integralLimit);
+        // Negative PWM reverses the motor briefly to brake a wheel that runs
+        // faster than its target (inner wheel in a turn) instead of coasting.
+        pwm = constrain(int(base + integral), CartConfig::minPWM, CartConfig::maxPWM);
         return true;
     }
 };

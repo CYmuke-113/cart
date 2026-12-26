@@ -1,17 +1,21 @@
 #if ENABLE_CLOSED_LOOP
+#include "src/control/Config.h"
 #include "src/control/WheelPI.h"
 #include "src/control/MissionController.h"
 
 // Configure before using 'g'. Distances are encoder counts, times in ms.
 // 300 mm offset, half turn, box entry, signed push PWM, one revolution (ms).
-const MissionConfig route = {958, 1250, 958, 200, 475};
+const MissionConfig route = {
+    CartConfig::alignTicks, CartConfig::turnTicks, CartConfig::boxTicks,
+    CartConfig::pushPWM, CartConfig::pushMs
+};
 MissionController mission;
 
 // Set a common ticks/s target with decimal digits followed by Enter.
 unsigned long requested = 0;
 float baseSpeed = 0;
 WheelPI wheelL, wheelR;
-PIDController steering(24, 0, 0.12f, 0);
+PIDController steering(CartConfig::steerKp, 0, CartConfig::steerKd, 0);
 char activeTest = 0;
 float lastTrim = 0; // steering held while all sensors read white
 bool entering = false;
@@ -72,7 +76,7 @@ void runClosedLoop(const LineReading& line, unsigned long now) {
             wheelL.reset(0, now);
             wheelR.reset(0, now);
             testStart = lastSpeed = now;
-            lastSteer = now - 20;
+            lastSteer = now - CartConfig::steerMs;
             Serial.println(F("ms,L,R,bits,targetL,targetR,vL,vR,pwmL,pwmR"));
         }
     }
@@ -110,7 +114,7 @@ void runClosedLoop(const LineReading& line, unsigned long now) {
                 }
                 steering.reset();
                 lastTrim = 0;
-                lastSteer = now - 20;
+                lastSteer = now - CartConfig::steerMs;
             }
             if (!moving) return;
         }
@@ -122,7 +126,7 @@ void runClosedLoop(const LineReading& line, unsigned long now) {
                 return;
             }
         }
-        if (activeTest != 'g' && now - testStart >= (activeTest == 'm' ? 2000UL : 5000UL)) {
+        if (activeTest != 'g' && now - testStart >= (activeTest == 'm' ? CartConfig::measureMs : CartConfig::testMs)) {
             stopTest(F("DONE"));
             return;
         }
@@ -130,7 +134,7 @@ void runClosedLoop(const LineReading& line, unsigned long now) {
             stopTest(F("Lost line or cross"));
             return;
         }
-        if (now - lastSteer >= 20) {
+        if (now - lastSteer >= CartConfig::steerMs) {
             lastSteer = now;
             if (line.levels == 0) steering.reset();
             float trim = 0;
@@ -138,13 +142,13 @@ void runClosedLoop(const LineReading& line, unsigned long now) {
                 // All white: keep turning the way we last turned to find the line again.
                 trim = line.lineFound ? steering.update(line.error, now) : lastTrim;
             }
-            trim = constrain(trim, -140.0f, 140.0f);
+            trim = constrain(trim, -CartConfig::trimLimit, CartConfig::trimLimit);
             if (follow && line.lineFound && line.levels != 0) lastTrim = trim;
-            wheelL.target = activeTest == 'm' ? 0 : baseSpeed * (1 - trim / 250);
-            wheelR.target = activeTest == 'm' ? 0 : baseSpeed * (1 + trim / 250);
+            wheelL.target = activeTest == 'm' ? 0 : baseSpeed * (1 - trim / CartConfig::trimScale);
+            wheelR.target = activeTest == 'm' ? 0 : baseSpeed * (1 + trim / CartConfig::trimScale);
         }
         unsigned long dt = now - lastSpeed;
-        if (dt >= 10) {
+        if (dt >= CartConfig::speedMs) {
             lastSpeed = now;
             if (dt > 100 || !wheelL.sample((pivot ? -1L : 1L) * encoder.getLeftTicks(), now, dt, activeTest == 'm')
                 || !wheelR.sample(encoder.getRightTicks(), now, dt, activeTest == 'm')) {
