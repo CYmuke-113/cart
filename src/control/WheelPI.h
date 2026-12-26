@@ -70,7 +70,12 @@ public:
             pwm = CartConfig::startPWM;
             return true;
         }
-        const float next = integral + CartConfig::speedKi * error * ms / 1000;
+        float next = integral + CartConfig::speedKi * error * ms / 1000;
+        if (CartConfig::enableIntegralSeparation && abs(error) > CartConfig::integralThreshold) {
+            // Large errors may unwind the stored correction, but never reverse it.
+            if (integral * error >= 0) next = integral;
+            else if (integral * next < 0) next = 0;
+        }
         if ((base + next <= CartConfig::maxPWM || error < 0) && (base + next >= CartConfig::minPWM || error > 0))
             integral = constrain(next, -CartConfig::integralLimit, CartConfig::integralLimit);
         // Negative PWM reverses the motor briefly to brake a wheel that runs

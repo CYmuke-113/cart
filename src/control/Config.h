@@ -42,6 +42,16 @@ constexpr int startPWM = 130;
 constexpr unsigned long startMs = 150;
 constexpr float speedKp = 45.0f;
 constexpr float speedKi = 110.0f;
+// 大误差时仅允许已有积分向零回退，适用于所有闭环模式。
+constexpr bool enableIntegralSeparation = true;
+constexpr float integralThreshold = 0.20f;
+
+// 仅 s 直行测试。每领先 1 tick，领先轮减速、落后轮加速各 1 tick/s。
+constexpr bool enablePositionSync = true;
+constexpr float syncKp = 1.0f;
+constexpr float syncLimit = 0.20f;  // 单轮最大修正量占基速的比例
+static_assert(syncKp >= 0 && syncLimit >= 0 && syncLimit < 1, "Invalid sync settings");
+static_assert(integralThreshold >= 0, "Invalid integral threshold");
 constexpr float integralLimit = 80.0f;
 constexpr int minPWM = -100;  // 负值允许反向制动，设为 0 禁用
 constexpr int maxPWM = 220;

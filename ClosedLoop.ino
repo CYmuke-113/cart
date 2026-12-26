@@ -219,8 +219,17 @@ void runClosedLoop(const LineReading& line, unsigned long now) {
             }
             trim = constrain(trim, -CartConfig::trimLimit, CartConfig::trimLimit);
             if (follow && line.lineFound && line.levels != 0) lastTrim = trim;
-            wheelL.target = openLoopPWM ? 0 : baseSpeed * (1 - trim / CartConfig::trimScale);
-            wheelR.target = openLoopPWM ? 0 : baseSpeed * (1 + trim / CartConfig::trimScale);
+            if (activeTest == 's' && CartConfig::enablePositionSync) {
+                // Both counts were reset on start. Positive lead means left is ahead.
+                const long lead = encoder.getLeftTicks() - encoder.getRightTicks();
+                const float limit = baseSpeed * CartConfig::syncLimit;
+                const float correction = constrain(CartConfig::syncKp * lead, -limit, limit);
+                wheelL.target = baseSpeed - correction;
+                wheelR.target = baseSpeed + correction;
+            } else {
+                wheelL.target = openLoopPWM ? 0 : baseSpeed * (1 - trim / CartConfig::trimScale);
+                wheelR.target = openLoopPWM ? 0 : baseSpeed * (1 + trim / CartConfig::trimScale);
+            }
         }
         unsigned long dt = now - lastSpeed;
         if (dt >= CartConfig::speedMs) {
