@@ -21,19 +21,38 @@ constexpr unsigned long lostLineMs = 350; // f and g: hold last steering correct
 // 速度内环。PI 输入是相对速度误差。
 constexpr unsigned long speedMs = 10;
 constexpr float filterAlpha = 0.4f;  // 新测量值占比
-constexpr float feedforward = 0.18f;
+// 带载开环标定。各列速度必须严格递增，90 档为附近读数的估计值。
+struct WheelPoint { int pwm, left, right; };
+constexpr WheelPoint wheelCurve[] = {
+    // PWM, 左轮 ticks/s, 右轮 ticks/s
+    { 80,  417,  395},
+    { 85,  546,  516},
+    { 90,  640,  600},
+    {105,  802,  758},
+    {110,  899,  809},
+    {130, 1202, 1078},
+    {150, 1467, 1290},
+    {165, 1587, 1430},
+    {180, 1693, 1584},
+    {200, 1876, 1732},
+    {220, 2129, 1790}
+};
+// 仅闭环起步时提供短暂的 PWM 下限，已产生有效位移时立即解除。
+constexpr int startPWM = 130;
+constexpr unsigned long startMs = 150;
 constexpr float speedKp = 45.0f;
 constexpr float speedKi = 110.0f;
 constexpr float integralLimit = 80.0f;
 constexpr int minPWM = -100;  // 负值允许反向制动，设为 0 禁用
-constexpr int maxPWM = 165;
+constexpr int maxPWM = 220;
 constexpr unsigned long stallMs = 350;
+static_assert(startMs < stallMs && startPWM >= 0 && startPWM <= maxPWM, "Invalid start boost");
 constexpr long progressTicks = 3;  // 超时前所需净前进脉冲数
 
 // 独立测试。闭环基速仍由串口输入。
 constexpr int measurePWM = 150;
 constexpr unsigned long measureMs = 2000;  // m
-constexpr unsigned long calibrationMs = 3000;  // c70 ... c165
+constexpr unsigned long calibrationMs = 3000;  // c70 ... c220
 constexpr unsigned long windowMs = 500; // compare last two windows
 constexpr int minCalibrationPWM = 70;
 static_assert(calibrationMs > 2 * windowMs && windowMs > 100, "Invalid windows");

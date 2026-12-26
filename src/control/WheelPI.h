@@ -2,8 +2,31 @@
 #include <Arduino.h>
 #include "Config.h"
 
-// All speeds in ticks/s. Positive targets only for these two forward tests.
+// Targets are positive speed magnitudes. The caller handles pivot direction.
 class WheelPI {
+public:
+    enum Side { Left, Right };
+    explicit WheelPI(Side side) : side(side) {}
+
+    float feedforward(float speed) const {
+        if (speed <= 0) return 0;
+        // Below the first measured point, interpolate from rest.
+        int lastSpeed = 0, lastPWM = 0;
+        for (const auto& point : CartConfig::wheelCurve) {
+            const int nextSpeed = side == Left ? point.left : point.right;
+            if (speed <= nextSpeed) {
+                const float fraction = (speed - lastSpeed) / (nextSpeed - lastSpeed);
+                return lastPWM + fraction * (point.pwm - lastPWM);
+            }
+            lastSpeed = nextSpeed;
+            lastPWM = point.pwm;
+        }
+        return lastPWM;
+    }
+
+private:
+    const Side side;
+    bool starting = false;
     float integral = 0;
     long progressTicks = 0;
     long previous = 0;
@@ -14,6 +37,7 @@ public:
     int pwm = 0;
 
     void reset(long ticks, unsigned long now) {
+        starting = true;
         previous = progressTicks = ticks;
         progressTime = now;
         integral = measured = target = 0;
@@ -25,6 +49,7 @@ public:
         previous = ticks;
         // A disconnected B channel can alternate +1/-1 indefinitely.
         if (ticks - progressTicks >= CartConfig::progressTicks) {
+            starting = false;
             progressTicks = ticks;
             progressTime = now;
         }
@@ -38,8 +63,13 @@ public:
         }
         if (target <= 0) return false;
         const float error = (target - measured) / target;
-        // Feedforward scales with target: PWM per tick/s.
-        const float base = CartConfig::feedforward * target + CartConfig::speedKp * error;
+        const float base = feedforward(target) + CartConfig::speedKp * error;
+        if (now - progressTime >= CartConfig::startMs) starting = false;
+        // Do not integrate while overriding the requested output.
+        if (starting && error > 0 && base + integral < CartConfig::startPWM) {
+            pwm = CartConfig::startPWM;
+            return true;
+        }
         const float next = integral + CartConfig::speedKi * error * ms / 1000;
         if ((base + next <= CartConfig::maxPWM || error < 0) && (base + next >= CartConfig::minPWM || error > 0))
             integral = constrain(next, -CartConfig::integralLimit, CartConfig::integralLimit);

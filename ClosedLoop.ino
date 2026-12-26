@@ -14,7 +14,7 @@ MissionController mission;
 // Set a common ticks/s target with decimal digits followed by Enter.
 unsigned long requested = 0;
 float baseSpeed = 0;
-WheelPI wheelL, wheelR;
+WheelPI wheelL(WheelPI::Left), wheelR(WheelPI::Right);
 PIDController steering(CartConfig::steerKp, 0, CartConfig::steerKd, 0);
 char activeTest = 0;
 float lastTrim = 0; // steering held while all sensors read white
