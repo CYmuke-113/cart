@@ -16,7 +16,7 @@ constexpr float steerKp = 60.0f;
 constexpr float steerKd = 0.12f;
 constexpr float trimLimit = 140.0f;
 constexpr float trimScale = 250.0f;
-constexpr unsigned long lostLineMs = 5000;  // 仅 g 模式，f 丢线立即停
+constexpr unsigned long lostLineMs = 350; // f and g: hold last steering correction
 
 // 速度内环。PI 输入是相对速度误差。
 constexpr unsigned long speedMs = 10;
@@ -33,6 +33,11 @@ constexpr long progressTicks = 3;  // 超时前所需净前进脉冲数
 // 独立测试。闭环基速仍由串口输入。
 constexpr int measurePWM = 150;
 constexpr unsigned long measureMs = 2000;  // m
+constexpr unsigned long calibrationMs = 3000;  // c70 ... c165
+constexpr unsigned long windowMs = 500; // compare last two windows
+constexpr int minCalibrationPWM = 70;
+static_assert(calibrationMs > 2 * windowMs && windowMs > 100, "Invalid windows");
+static_assert(minCalibrationPWM > 0 && minCalibrationPWM <= maxPWM, "Invalid calibration PWM");
 constexpr unsigned long testMs = 5000;     // s、f、t 的最长时间
 
 static_assert(trimLimit >= 0 && trimLimit < trimScale, "Invalid steering range");

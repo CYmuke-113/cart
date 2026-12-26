@@ -19,6 +19,28 @@ PIDController steering(CartConfig::steerKp, 0, CartConfig::steerKd, 0);
 char activeTest = 0;
 float lastTrim = 0; // steering held while all sensors read white
 bool entering = false;
+bool readingPWM = false;
+int openLoopPWM = 0;
+unsigned long lostAt;
+bool lineLost = false;
+
+// Sample before braking and use actual elapsed times.
+struct SpeedWindow {
+    unsigned long time;
+    long left, right;
+    void capture(unsigned long now) {
+        time = now;
+        left = encoder.getLeftTicks();
+        right = encoder.getRightTicks();
+    }
+    void printRates(const SpeedWindow& end) const {
+        const float scale = 1000.0f / (end.time - time);
+        Serial.print(','); Serial.print((end.left - left) * scale, 1);
+        Serial.print(','); Serial.print((end.right - right) * scale, 1);
+    }
+};
+SpeedWindow windows[3];
+uint8_t captured = 0;
 unsigned long testStart, lastSpeed, lastSteer;
 
 void stopTest(const __FlashStringHelper* reason) {
@@ -34,11 +56,35 @@ void runClosedLoop(const LineReading& line, unsigned long now) {
     static unsigned long report = 0;
     char cmd = Serial.available() ? Serial.read() : 0;
     if (cmd == 'x') {
+        readingPWM = false;
         entering = false;
         stopTest(F("STOP"));
         return;
     }
     if (!activeTest) {
+        // c<PWM> + Enter: one calibration, leaving the closed-loop target intact.
+        if (readingPWM) {
+            if (!cmd) return;
+            if (cmd >= '0' && cmd <= '9') {
+                if (requested < 1000) requested = requested * 10 + cmd - '0';
+                return;
+            }
+            if (cmd != '\n' && cmd != '\r') {
+                requested = 1000; // reject malformed input at end of line
+                return;
+            }
+            readingPWM = false;
+            if (requested < CartConfig::minCalibrationPWM || requested > CartConfig::maxPWM) {
+                Serial.println(F("Invalid calibration PWM"));
+                return;
+            }
+            openLoopPWM = requested;
+            cmd = 'c';
+        } else if (cmd == 'c' && !entering) {
+            readingPWM = true;
+            requested = 0;
+            return;
+        }
         if (cmd >= '0' && cmd <= '9') {
             if (!entering) requested = 0;
             entering = true;
@@ -56,8 +102,8 @@ void runClosedLoop(const LineReading& line, unsigned long now) {
             activeTest = 'p';
             testStart = now;
             pushMotor.setSpeed(route.pushPWM);
-        } else if (cmd == 's' || cmd == 'f' || cmd == 'm' || cmd == 'g' || cmd == 't') {
-            if (entering || (cmd != 'm' && baseSpeed == 0)) {
+        } else if (cmd == 'c' || cmd == 's' || cmd == 'f' || cmd == 'm' || cmd == 'g' || cmd == 't') {
+            if (entering || (cmd != 'm' && cmd != 'c' && baseSpeed == 0)) {
                 Serial.println(F("Send ticks/s + Enter first"));
                 return;
             }
@@ -69,6 +115,13 @@ void runClosedLoop(const LineReading& line, unsigned long now) {
                 Serial.println(F("Check route calibration and start line"));
                 return;
             }
+            if (cmd == 'f' && (!line.lineFound || line.levels == 0)) {
+                Serial.println(F("Start f on a normal line"));
+                return;
+            }
+            if (cmd != 'c') openLoopPWM = cmd == 'm' ? CartConfig::measurePWM : 0;
+            captured = 0;
+            lineLost = false;
             activeTest = cmd;
             steering.reset();
             lastTrim = 0;
@@ -126,13 +179,35 @@ void runClosedLoop(const LineReading& line, unsigned long now) {
                 return;
             }
         }
-        if (activeTest != 'g' && now - testStart >= (activeTest == 'm' ? CartConfig::measureMs : CartConfig::testMs)) {
+        const unsigned long elapsed = now - testStart;
+        if (activeTest == 'c') {
+            if (now - lastSpeed > 100) {
+                stopTest(F("Calibration timing fault"));
+                return;
+            }
+            if (elapsed >= CartConfig::calibrationMs - (2 - captured) * CartConfig::windowMs) {
+                windows[captured++].capture(now);
+                if (captured == 3) {
+                    stopTest(F("DONE"));
+                    Serial.println(F("CAL,pwm,L1,R1,L2,R2"));
+                    Serial.print(F("CAL,")); Serial.print(openLoopPWM);
+                    windows[0].printRates(windows[1]);
+                    windows[1].printRates(windows[2]);
+                    Serial.println();
+                    return;
+                }
+            }
+        } else if (activeTest != 'g' && elapsed >= (activeTest == 'm' ? CartConfig::measureMs : CartConfig::testMs)) {
             stopTest(F("DONE"));
             return;
         }
-        if (activeTest == 'f' && (!line.lineFound || line.levels == 0)) {
-            stopTest(F("Lost line or cross"));
-            return;
+        if (activeTest == 'f') {
+            if (!line.lineFound && !lineLost) lostAt = now;
+            lineLost = !line.lineFound;
+            if (line.levels == 0 || (lineLost && now - lostAt >= CartConfig::lostLineMs)) {
+                stopTest(F("Lost line or cross"));
+                return;
+            }
         }
         if (now - lastSteer >= CartConfig::steerMs) {
             lastSteer = now;
@@ -144,14 +219,14 @@ void runClosedLoop(const LineReading& line, unsigned long now) {
             }
             trim = constrain(trim, -CartConfig::trimLimit, CartConfig::trimLimit);
             if (follow && line.lineFound && line.levels != 0) lastTrim = trim;
-            wheelL.target = activeTest == 'm' ? 0 : baseSpeed * (1 - trim / CartConfig::trimScale);
-            wheelR.target = activeTest == 'm' ? 0 : baseSpeed * (1 + trim / CartConfig::trimScale);
+            wheelL.target = openLoopPWM ? 0 : baseSpeed * (1 - trim / CartConfig::trimScale);
+            wheelR.target = openLoopPWM ? 0 : baseSpeed * (1 + trim / CartConfig::trimScale);
         }
         unsigned long dt = now - lastSpeed;
         if (dt >= CartConfig::speedMs) {
             lastSpeed = now;
-            if (dt > 100 || !wheelL.sample((pivot ? -1L : 1L) * encoder.getLeftTicks(), now, dt, activeTest == 'm')
-                || !wheelR.sample(encoder.getRightTicks(), now, dt, activeTest == 'm')) {
+            if (dt > 100 || !wheelL.sample((pivot ? -1L : 1L) * encoder.getLeftTicks(), now, dt, openLoopPWM)
+                || !wheelR.sample(encoder.getRightTicks(), now, dt, openLoopPWM)) {
                 stopTest(F("Check timing, encoder direction or stall"));
                 return;
             }

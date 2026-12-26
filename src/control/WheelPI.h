@@ -20,7 +20,7 @@ public:
         pwm = 0;
     }
 
-    bool sample(long ticks, unsigned long now, unsigned long ms, bool measureOnly) {
+    bool sample(long ticks, unsigned long now, unsigned long ms, int openLoopPWM) {
         long delta = ticks - previous;
         previous = ticks;
         // A disconnected B channel can alternate +1/-1 indefinitely.
@@ -32,8 +32,8 @@ public:
         float raw = delta * 1000.0f / ms;
         measured += CartConfig::filterAlpha * (raw - measured);
 
-        if (measureOnly) {
-            pwm = CartConfig::measurePWM;
+        if (openLoopPWM > 0) {
+            pwm = openLoopPWM;
             return true;
         }
         if (target <= 0) return false;
