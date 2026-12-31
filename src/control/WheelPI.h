@@ -28,6 +28,8 @@ private:
     const Side side;
     bool starting = false;
     float integral = 0;
+    float previousTarget = 0;
+    unsigned long startedAt = 0;
     long progressTicks = 0;
     long previous = 0;
     unsigned long progressTime = 0;
@@ -42,8 +44,8 @@ public:
     void reset(long ticks, unsigned long now) {
         starting = true;
         previous = progressTicks = ticks;
-        progressTime = now;
-        integral = measured = target = 0;
+        startedAt = progressTime = now;
+        previousTarget = integral = measured = target = 0;
         raw = ff = proportional = 0;
         pwm = 0;
     }
@@ -71,7 +73,10 @@ public:
             return true;
         }
         if (target <= 0) return false;
-        const float error = (target - measured) / target;
+        if (previousTarget > 0 && abs(target - previousTarget) >= CartConfig::targetStepThreshold)
+            integral *= CartConfig::stepIntegralKeep;
+        previousTarget = target;
+        const float error = target - measured;
         ff = feedforward(target);
         proportional = CartConfig::speedKp * error;
         const float base = ff + proportional;
@@ -81,17 +86,18 @@ public:
             pwm = CartConfig::startPWM;
             return true;
         }
-        float next = integral + CartConfig::speedKi * error * ms / 1000;
-        if (CartConfig::enableIntegralSeparation && abs(error) > CartConfig::integralThreshold) {
-            // Large errors may unwind the stored correction, but never reverse it.
-            if (integral * error >= 0) next = integral;
-            else if (integral * next < 0) next = 0;
+        // Hold I during launch. Once moving, large errors still get bounded correction.
+        if (now - startedAt >= CartConfig::startMs) {
+            const float iError = constrain(error, -CartConfig::integralErrorLimit, CartConfig::integralErrorLimit);
+            const float next = integral + CartConfig::speedKi * iError * ms / 1000.0f;
+            // At either rail, only allow integration back toward the usable range.
+            if ((base + next <= CartConfig::maxPWM || error < 0) &&
+                (base + next >= CartConfig::minPWM || error > 0))
+                integral = constrain(next, -CartConfig::integralLimit, CartConfig::integralLimit);
         }
-        if ((base + next <= CartConfig::maxPWM || error < 0) && (base + next >= CartConfig::minPWM || error > 0))
-            integral = constrain(next, -CartConfig::integralLimit, CartConfig::integralLimit);
         // Negative PWM reverses the motor briefly to brake a wheel that runs
         // faster than its target (inner wheel in a turn) instead of coasting.
-        pwm = constrain(int(base + integral), CartConfig::minPWM, CartConfig::maxPWM);
+        pwm = int(constrain(base + integral, CartConfig::minPWM, CartConfig::maxPWM));
         return true;
     }
 };

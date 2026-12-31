@@ -18,7 +18,7 @@ constexpr float trimLimit = 140.0f;
 constexpr float trimScale = 250.0f;
 constexpr unsigned long lostLineMs = 350; // f and g: hold last steering correction
 
-// 速度内环。PI 输入是相对速度误差。
+// 速度内环。PI 输入为目标减实测，单位 ticks/s。
 constexpr unsigned long speedMs = 10;
 constexpr float filterAlpha = 0.4f;  // 新测量值占比
 // 带载开环标定。各列速度必须严格递增，90 档为附近读数的估计值。
@@ -40,18 +40,20 @@ constexpr WheelPoint wheelCurve[] = {
 // 仅闭环起步时提供短暂的 PWM 下限，已产生有效位移时立即解除。
 constexpr int startPWM = 130;
 constexpr unsigned long startMs = 150;
-constexpr float speedKp = 45.0f;
-constexpr float speedKi = 110.0f;
-// 大误差时仅允许已有积分向零回退，适用于所有闭环模式。
-constexpr bool enableIntegralSeparation = true;
-constexpr float integralThreshold = 0.20f;
+// 第一轮试验值。限幅只作用于积分输入，保留比例项的阶跃响应。
+constexpr float speedKp = 0.15f; // PWM / (ticks/s)
+constexpr float speedKi = 0.12f; // PWM / tick
+constexpr float integralErrorLimit = 160.0f; // ticks/s
+constexpr float targetStepThreshold = 300.0f; // ticks/s
+constexpr float stepIntegralKeep = 0.25f; // 大阶跃时保留的积分比例
 
 // 仅 s 直行测试。每领先 1 tick，领先轮减速、落后轮加速各 1 tick/s。
 constexpr bool enablePositionSync = true;
 constexpr float syncKp = 1.0f;
 constexpr float syncLimit = 0.20f;  // 单轮最大修正量占基速的比例
 static_assert(syncKp >= 0 && syncLimit >= 0 && syncLimit < 1, "Invalid sync settings");
-static_assert(integralThreshold >= 0, "Invalid integral threshold");
+static_assert(speedKp >= 0 && speedKi >= 0 && integralErrorLimit > 0, "Invalid PI settings");
+static_assert(targetStepThreshold > 0 && stepIntegralKeep >= 0 && stepIntegralKeep <= 1, "Invalid step settings");
 constexpr float integralLimit = 80.0f;
 constexpr int minPWM = -100;  // 负值允许反向制动，设为 0 禁用
 constexpr int maxPWM = 220;
