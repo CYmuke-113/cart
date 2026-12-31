@@ -35,18 +35,29 @@ public:
     float measured = 0;
     float target = 0;
     int pwm = 0;
+    float raw = 0, ff = 0, proportional = 0;
+    float integralPWM() const { return integral; }
+    long sampleTicks() const { return previous; }
 
     void reset(long ticks, unsigned long now) {
         starting = true;
         previous = progressTicks = ticks;
         progressTime = now;
         integral = measured = target = 0;
+        raw = ff = proportional = 0;
         pwm = 0;
     }
 
-    bool sample(long ticks, unsigned long now, unsigned long ms, int openLoopPWM) {
+    long measure(long ticks, unsigned long ms) {
         long delta = ticks - previous;
         previous = ticks;
+        raw = delta * 1000.0f / ms;
+        measured += CartConfig::filterAlpha * (raw - measured);
+        return delta;
+    }
+
+    bool sample(long ticks, unsigned long now, unsigned long ms, int openLoopPWM) {
+        long delta = measure(ticks, ms);
         // A disconnected B channel can alternate +1/-1 indefinitely.
         if (ticks - progressTicks >= CartConfig::progressTicks) {
             starting = false;
@@ -54,8 +65,6 @@ public:
             progressTime = now;
         }
         if (delta < -1 || now - progressTime >= CartConfig::stallMs) return false;
-        float raw = delta * 1000.0f / ms;
-        measured += CartConfig::filterAlpha * (raw - measured);
 
         if (openLoopPWM > 0) {
             pwm = openLoopPWM;
@@ -63,7 +72,9 @@ public:
         }
         if (target <= 0) return false;
         const float error = (target - measured) / target;
-        const float base = feedforward(target) + CartConfig::speedKp * error;
+        ff = feedforward(target);
+        proportional = CartConfig::speedKp * error;
+        const float base = ff + proportional;
         if (now - progressTime >= CartConfig::startMs) starting = false;
         // Do not integrate while overriding the requested output.
         if (starting && error > 0 && base + integral < CartConfig::startPWM) {

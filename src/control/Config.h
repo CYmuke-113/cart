@@ -69,6 +69,18 @@ static_assert(calibrationMs > 2 * windowMs && windowMs > 100, "Invalid windows")
 static_assert(minCalibrationPWM > 0 && minCalibrationPWM <= maxPWM, "Invalid calibration PWM");
 constexpr unsigned long testMs = 5000;     // s、f、t 的最长时间
 
+// r 同速阶跃，d 差速阶跃。各行是阶段结束时间和两轮目标速度。
+struct StepPoint { unsigned int untilMs, left, right; };
+constexpr StepPoint straightSteps[] = {
+    {2000,800,800}, {3000,350,350}, {4000,1100,1100}, {5000,500,500}
+};
+constexpr StepPoint differentialSteps[] = {
+    {2000,800,800}, {2500,352,1248}, {3500,800,800},
+    {4000,1248,352}, {5000,800,800}
+};
+constexpr unsigned long stepReportMs = 20;
+constexpr unsigned long brakeObserveMs = 500;
+
 static_assert(trimLimit >= 0 && trimLimit < trimScale, "Invalid steering range");
 static_assert(minPWM >= -255 && minPWM <= 0 && maxPWM > 0 && maxPWM <= 255, "Invalid PWM limits");
 static_assert(filterAlpha > 0 && filterAlpha <= 1, "Invalid filter weight");

@@ -52,6 +52,77 @@ void stopTest(const __FlashStringHelper* reason) {
     Serial.println(reason);
 }
 
+// Step tests bypass steering and position sync, keeping the same wheel PI.
+unsigned long stepReport, brakeStart;
+bool observingBrake;
+
+void stepField(long value) {
+    Serial.print(',');
+    Serial.print(value);
+}
+
+void logStep(unsigned long elapsed, unsigned long dt) {
+    Serial.print(elapsed);
+    stepField(dt);
+    stepField(wheelL.sampleTicks()); stepField(wheelR.sampleTicks());
+    stepField(wheelL.target); stepField(wheelR.target);
+    stepField(round(wheelL.raw)); stepField(round(wheelR.raw));
+    stepField(round(wheelL.measured)); stepField(round(wheelR.measured));
+    stepField(round(wheelL.ff)); stepField(round(wheelR.ff));
+    stepField(round(wheelL.proportional)); stepField(round(wheelR.proportional));
+    stepField(round(wheelL.integralPWM())); stepField(round(wheelR.integralPWM()));
+    stepField(wheelL.pwm); stepField(wheelR.pwm);
+    stepField(observingBrake);
+    Serial.println();
+}
+
+void runStepTest(unsigned long now) {
+    using namespace CartConfig;
+    const unsigned long elapsed = now - testStart;
+    const StepPoint* steps = activeTest == 'r' ? straightSteps : differentialSteps;
+    const size_t count = activeTest == 'r' ? sizeof(straightSteps)/sizeof(StepPoint)
+                                          : sizeof(differentialSteps)/sizeof(StepPoint);
+    size_t i = 0;
+    while (i < count && elapsed >= steps[i].untilMs) ++i;
+    if (i == count && !observingBrake) {
+        brake();
+        brakeStart = now;
+        observingBrake = true;
+        // Keep the speed filter running, clear only the drive commands.
+        wheelL.target = wheelR.target = 0;
+        wheelL.ff = wheelR.ff = wheelL.proportional = wheelR.proportional = 0;
+        wheelL.pwm = wheelR.pwm = 0;
+        stepReport = now - stepReportMs;
+    }
+    const unsigned long dt = now - lastSpeed;
+    if (dt < speedMs) return;
+    lastSpeed = now;
+    const long l = encoder.getLeftTicks(), r = encoder.getRightTicks();
+    if (dt > 100) {
+        stopTest(F("Step timing fault"));
+        return;
+    }
+    if (observingBrake) {
+        wheelL.measure(l, dt);
+        wheelR.measure(r, dt);
+    } else {
+        if (wheelL.target != steps[i].left || wheelR.target != steps[i].right)
+            stepReport = now - stepReportMs;
+        wheelL.target = steps[i].left;
+        wheelR.target = steps[i].right;
+        if (!wheelL.sample(l, now, dt, 0) || !wheelR.sample(r, now, dt, 0)) {
+            stopTest(F("Check encoder direction or stall"));
+            return;
+        }
+        setSpeed(wheelL.pwm, wheelR.pwm);
+    }
+    if (now - stepReport >= stepReportMs) {
+        stepReport = now;
+        logStep(elapsed, dt);
+    }
+    if (observingBrake && now - brakeStart >= brakeObserveMs) stopTest(F("DONE"));
+}
+
 void runClosedLoop(const LineReading& line, unsigned long now) {
     static unsigned long report = 0;
     char cmd = Serial.available() ? Serial.read() : 0;
@@ -102,8 +173,9 @@ void runClosedLoop(const LineReading& line, unsigned long now) {
             activeTest = 'p';
             testStart = now;
             pushMotor.setSpeed(route.pushPWM);
-        } else if (cmd == 'c' || cmd == 's' || cmd == 'f' || cmd == 'm' || cmd == 'g' || cmd == 't') {
-            if (entering || (cmd != 'm' && cmd != 'c' && baseSpeed == 0)) {
+        } else if (cmd == 'c' || cmd == 's' || cmd == 'f' || cmd == 'm' || cmd == 'g' || cmd == 't' || cmd == 'r' || cmd == 'd') {
+            const bool stepTest = cmd == 'r' || cmd == 'd';
+            if (entering || (!stepTest && cmd != 'm' && cmd != 'c' && baseSpeed == 0)) {
                 Serial.println(F("Send ticks/s + Enter first"));
                 return;
             }
@@ -130,10 +202,19 @@ void runClosedLoop(const LineReading& line, unsigned long now) {
             wheelR.reset(0, now);
             testStart = lastSpeed = now;
             lastSteer = now - CartConfig::steerMs;
+            if (stepTest) {
+                observingBrake = false;
+                Serial.println(F("ms,dt,L,R,targetL,targetR,rawL,rawR,vL,vR,ffL,ffR,pL,pR,iL,iR,pwmL,pwmR,brake"));
+                return;
+            }
             Serial.println(F("ms,L,R,bits,targetL,targetR,vL,vR,pwmL,pwmR"));
         }
     }
     if (activeTest) {
+        if (activeTest == 'r' || activeTest == 'd') {
+            runStepTest(now);
+            return;
+        }
         if (activeTest == 'p') {
             if (now - testStart >= route.pushMs) stopTest(F("Push pulse complete"));
             return;
